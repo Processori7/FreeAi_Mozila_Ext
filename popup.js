@@ -230,7 +230,25 @@ window.onload = () => {
 // Добавляем обработчик события для чекбокса
 NewYearTheme.addEventListener("change", updateTheme);
 
-  // Функция для проверки обновлений
+var UPDATE_CHECK_KEY = 'lastUpdateCheck';
+var UPDATE_CHECK_TTL = 24 * 60 * 60 * 1000;
+
+// Раньше запрос к api.github.com уходил при каждом открытии панели.
+function scheduleUpdateCheck() {
+    try {
+        var last = parseInt(localStorage.getItem(UPDATE_CHECK_KEY) || '0', 10) || 0;
+        if (Date.now() - last < UPDATE_CHECK_TTL) return;
+    } catch (e) {}
+    var run = function () {
+        Promise.resolve(checkForUpdates()).catch(function () {}).then(function () {
+            try { localStorage.setItem(UPDATE_CHECK_KEY, String(Date.now())); } catch (e) {}
+        });
+    };
+    if (window.requestIdleCallback) requestIdleCallback(run, { timeout: 4000 });
+    else setTimeout(run, 2500);
+}
+
+// Функция для проверки обновлений
 async function checkForUpdates() {
     const repoUrl = "https://api.github.com/repos/Processori7/FreeAi_Mozila_Ext/contents/manifest.json";
     
@@ -906,22 +924,38 @@ function calculateProximityBonus(words, text) {
   return bonus;
 }
 
-searchInput.addEventListener('input', function() {
-  const query = searchInput.value.trim();
-  
+// Раньше на каждое нажатие клавиши пересчитывались подсказки и оценки
+// релевантности по всем 559 карточкам (regex на каждое слово + запись стилей).
+var searchTimer = 0;
+var pendingQuery = null;
+
+function runSearch(query) {
+  pendingQuery = null;
   if (query.length >= 2) {
     const suggestions = generateSuggestions(query);
     showSuggestions(suggestions);
   } else {
     searchSuggestions.style.display = 'none';
   }
-  
-  // Выполняем поиск
   performSearch(query);
+}
+
+function flushSearch() {
+  if (pendingQuery === null) return;
+  clearTimeout(searchTimer);
+  runSearch(pendingQuery);
+}
+
+searchInput.addEventListener('input', function() {
+  const query = searchInput.value.trim();
+  pendingQuery = query;
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(function () { runSearch(query); }, 90);
 });
 
 // Обработка навигации с клавиатуры
 searchInput.addEventListener('keydown', function(e) {
+  if (e.key === 'Enter') flushSearch();
   if (searchSuggestions.style.display === 'none') return;
   
   switch(e.key) {
@@ -1841,6 +1875,8 @@ listItems.forEach((li) => {
       "https://lucidquery.com/":"Сервис предоставляет доступ к различным LLM моделям",
       "https://tokenfactory.nebius.com/playground":"Сервис предоставляет доступ к различным LLM моделям",
       "https://opencode.ai/":"Документация по использованию Opencode CLI, это агент для написания кода и помощи в отладке",
+      "https://www.workbuddy.ai/":"IDE с возможностью бесплатно использовать LLM и не только",
+      "https://zro.moonmath.ai/":"Предоставляет API с бесплатными LLM моделями",
       "https://skillsmp.com/":"Сборник различных скилов для ИИ",
       "https://github.com/IridiumIO/CompactGUI":"CompactGUI - инструмент для сжатия файлов без потери качества и ускорения работы системы",
       "https://github.com/blader/humanizer-ai-text":"Скилл для очелавечивания ИИ текста",
@@ -2403,7 +2439,7 @@ listItems.forEach((li) => {
     initializeDefaultTheme();
     
     // Check for updates when popup loads
-    checkForUpdates();
+    scheduleUpdateCheck();
     loadTheme();
     // Attach event handlers
     initializeThemeListeners();
